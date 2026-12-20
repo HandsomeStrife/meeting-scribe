@@ -13,8 +13,10 @@ let package = Package(
         .target(name: "ScribeCore"),
         .testTarget(name: "ScribeCoreTests", dependencies: ["ScribeCore"]),
 
-        .target(name: "ScribeAudio", dependencies: ["ScribeCore"]),
-        .testTarget(name: "ScribeAudioTests", dependencies: ["ScribeAudio"]),
+        .target(name: "ScribeAudio", dependencies: ["ScribeCore"],
+                swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "ScribeAudioTests", dependencies: ["ScribeAudio"],
+                    swiftSettings: [.swiftLanguageMode(.v5)]),
 
         .binaryTarget(name: "WhisperFramework", path: "Frameworks/whisper.xcframework"),
         .target(name: "ScribeTranscribe", dependencies: ["ScribeCore", "WhisperFramework"]),
