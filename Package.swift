@@ -73,7 +73,8 @@ let package = Package(
 
         .executableTarget(
             name: "scribe-record",
-            dependencies: ["ScribeCore", "ScribeAudio", "ScribeTranscribe"],
+            dependencies: ["ScribeCore", "ScribeAudio", "ScribeTranscribe",
+                           "ScribeDiarize", "ScribeCalendar", "ScribeDelivery"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

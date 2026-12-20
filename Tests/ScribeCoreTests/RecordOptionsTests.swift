@@ -27,6 +27,31 @@ final class RecordOptionsTests: XCTestCase {
         XCTAssertEqual(o.modelPath, URL(fileURLWithPath: "/m/model.bin"))
     }
 
+    func test_parse_stage2Defaults() throws {
+        let o = try parseRecordArguments(["--app", "x"])
+        XCTAssertTrue(o.diarize)
+        XCTAssertTrue(o.useCalendar)
+        XCTAssertFalse(o.deliver)
+        XCTAssertEqual(o.destinationHost, "cerberus")
+        XCTAssertEqual(o.destinationPath, "/srv/apps/transcripts/storage/incoming")
+        XCTAssertNil(o.sshConfigPath)
+        XCTAssertNil(o.identityFile)
+    }
+
+    func test_parse_stage2Flags() throws {
+        let o = try parseRecordArguments(
+            ["--app", "x", "--no-diarize", "--no-calendar", "--deliver",
+             "--dest-host", "box", "--dest-path", "/data/in",
+             "--ssh-config", "/c/config", "--identity", "/c/id"])
+        XCTAssertFalse(o.diarize)
+        XCTAssertFalse(o.useCalendar)
+        XCTAssertTrue(o.deliver)
+        XCTAssertEqual(o.destinationHost, "box")
+        XCTAssertEqual(o.destinationPath, "/data/in")
+        XCTAssertEqual(o.sshConfigPath, "/c/config")
+        XCTAssertEqual(o.identityFile, "/c/id")
+    }
+
     func test_parse_badSeconds_throws() {
         XCTAssertThrowsError(try parseRecordArguments(["--app", "x", "--seconds", "soon"]))
     }
