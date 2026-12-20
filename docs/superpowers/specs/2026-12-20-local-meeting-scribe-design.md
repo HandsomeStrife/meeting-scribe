@@ -36,7 +36,7 @@ The example he gave is a HappyScribe summary email: themed sections of bullets p
 ## Constraints
 
 - macOS 13+ for ScreenCaptureKit system-audio capture. Target is macOS 14+ (dev machine is 26.5, Apple Silicon).
-- Requires TCC permissions the user must grant: Microphone, Screen Recording (for system audio), and Automation/Accessibility (to read the meeting title from the browser or app window).
+- Requires TCC permissions the user must grant: Microphone, Screen Recording (for system audio), Automation/Accessibility (to read the meeting title from the browser or app window), and Calendars (to read attendees via EventKit).
 - Delivery depends on `ssh`/`scp` reaching cerberus. cerberus is `192.168.0.234` on the LAN via the `cerberus` SSH alias, key auth. A GUI app launched from Finder does not inherit the shell environment or the SSH agent, so key handling must be explicit (see Delivery).
 - No separate Anthropic API key or bill: summarisation is out of scope, so there is no LLM call in this app at all.
 
@@ -149,12 +149,17 @@ Me segments (speaker `me`) and Them segments (`them-N`) are merged and sorted by
   "duration_seconds": 3307,
   "speaker_count_them": 2,
   "mic_device": "MacBook Pro Microphone",
+  "participants": [
+    { "name": "Dan", "email": "dan@advocatr.com", "self": true, "organizer": true },
+    { "name": "Saara Idelbi", "email": "saara@example.com", "self": false, "organizer": false }
+  ],
+  "calendar_event": { "id": "...", "title": "Catch-up: Saara and Dan", "matched_by": "time+title" },
   "app_version": "0.1.0",
   "host": "dans-macbook"
 }
 ```
 
-`title` comes from the browser tab or app window title with meeting-service suffixes stripped; `title_source` records where it came from, falling back to a timestamp if nothing better is available.
+`title` prefers the matched calendar event title, then the browser tab or app window title with meeting-service suffixes stripped; `title_source` records where it came from (`calendar`, `chrome-tab`, `window-title`, or `fallback-timestamp`). `participants` is the attendee list from the matched calendar event (see Participant enrichment); it is omitted when no event matches. `calendar_event` records the match and how it was made so the downstream worker can trust or ignore it.
 
 ## Delivery and the cerberus drop-folder contract
 
@@ -178,7 +183,7 @@ This is the interface to the second developer, so it is fixed here.
 - Current-meeting panel: title, elapsed time, Stop, and "not a meeting, discard".
 - Recent meetings: title, date, duration, delivery state, with reveal-in-Finder, open transcript, retry upload, delete.
 - Settings: auto-detect on/off; app allow/deny list; whisper model; diarisation on/off; cerberus host alias, SSH config path, identity file, and destination path; microphone device; launch at login; whether to keep audio and for how long.
-- Permissions panel: live status for Microphone, Screen Recording, Automation, Accessibility, each with a button that opens the right System Settings pane.
+- Permissions panel: live status for Microphone, Screen Recording, Automation, Accessibility, and Calendars, each with a button that opens the right System Settings pane.
 
 ## Edge cases
 
@@ -204,9 +209,11 @@ A fresh engineer reviewed the doc. The decisions below answer the review. One po
 - Tuning data. Diarisation model and threshold tuning needs real multi-party calls. Rather than a separate data-collection project, the early milestones (manual record, then two-stream) produce exactly those recordings from Dan's own real meetings, which become the tuning set. If Dan has existing recordings with known speaker turns, they speed this up but are not required.
 - Resource policy for back-to-back meetings. Capture always has priority. Transcription and diarisation of a finished meeting run in a background queue that pauses while a new capture is live and resumes when it ends, so heavy GPU/CPU work never degrades an active recording.
 
-### Open for Dan: participant-name enrichment
+### Participant enrichment (decided: yes, from calendar)
 
-The app emits anonymous `them-1`, `them-2` labels and leaves naming downstream. But the app is well placed to capture a strong naming hint cheaply: the invited attendees from the matching Google Calendar event, and/or the names shown in the Meet/Teams participant panel, written into `meta.json` as a `participants` list. That would give the cerberus summariser a real head start on turning "Speaker 1" into "Saara". It means reading Dan's calendar and adds a `participants` field to the contract. Pending Dan's decision; if yes, `meta.json` gains `participants` and the design adds a calendar/participant-panel lookup step.
+Dan chose to enrich `meta.json` with the meeting's participants from his calendar, so the downstream summariser can turn "Speaker 1" into a real name. The participant-panel scrape was declined as too fragile.
+
+Design: when a recording starts (and again when it finalises, in case it was created late), the app looks for a calendar event whose time window overlaps the recording, using Apple's EventKit so it reads whatever calendars are already in macOS Calendar, including Dan's Google calendar if it is subscribed there. This keeps it native and avoids a separate Google OAuth flow. Matching is by time overlap, broken by title similarity when several events overlap. The matched event supplies the attendee list (name, email, self and organizer flags) and the preferred `title`. Requires the Calendar TCC permission. If the Google calendar is not present in Calendar, or no event matches, `participants` and `calendar_event` are simply omitted and everything else proceeds. A direct Google Calendar API integration is a possible future fallback if EventKit coverage proves insufficient, but is out of scope for v1.
 
 ## Left to the builder
 
@@ -221,6 +228,7 @@ The app emits anonymous `them-1`, `them-2` labels and leaves naming downstream. 
 2. Two-stream capture plus timestamp merge into the transcript formats.
 3. Automatic detection (mic + meeting-app/tab heuristic + debounce) with manual override.
 4. Far-side diarisation and label alignment.
-5. Delivery to cerberus under the contract, with the retry queue.
-6. Menu bar UI, settings, and the permissions panel.
-7. Polish: edge cases, device-change handling, discard/retention, packaging.
+5. Metadata: calendar matching via EventKit, participant extraction, title resolution.
+6. Delivery to cerberus under the contract, with the retry queue.
+7. Menu bar UI, settings, and the permissions panel.
+8. Polish: edge cases, device-change handling, discard/retention, packaging.
