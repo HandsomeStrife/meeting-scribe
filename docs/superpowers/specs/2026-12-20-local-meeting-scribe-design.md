@@ -159,7 +159,7 @@ Me segments (speaker `me`) and Them segments (`them-N`) are merged and sorted by
 }
 ```
 
-`title` prefers the matched calendar event title, then the browser tab or app window title with meeting-service suffixes stripped; `title_source` records where it came from (`calendar`, `chrome-tab`, `window-title`, or `fallback-timestamp`). `participants` is the attendee list from the matched calendar event (see Participant enrichment); it is omitted when no event matches. `calendar_event` records the match and how it was made so the downstream worker can trust or ignore it.
+`title` prefers the matched calendar event title, then the browser tab or app window title with meeting-service suffixes stripped; `title_source` records where it came from (`calendar`, `chrome-tab`, `window-title`, `argument` for a manually supplied title via the Stage 1 CLI, or `fallback-timestamp`). `participants` is the attendee list from the matched calendar event (see Participant enrichment); it is omitted when no event matches. `calendar_event` records the match and how it was made so the downstream worker can trust or ignore it.
 
 ## Delivery and the cerberus drop-folder contract
 

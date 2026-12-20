@@ -40,7 +40,13 @@ public actor AudioCapture {
         // Start the far-side capture first (it has async setup), then the mic, so both
         // are live within a few milliseconds of each other.
         try await system.start(appBundleID: appBundleID, writingTo: themURL)
-        try mic.start(writingTo: micURL)
+        do {
+            try mic.start(writingTo: micURL)
+        } catch {
+            // Don't leave the far-side recorder running if the mic fails to start.
+            _ = await system.stop()
+            throw error
+        }
     }
 
     public func stop() async throws -> CaptureResult {

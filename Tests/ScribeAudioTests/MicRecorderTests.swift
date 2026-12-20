@@ -20,4 +20,22 @@ final class MicRecorderTests: XCTestCase {
         XCTAssertGreaterThan(res.frameCount, 0)
         XCTAssertTrue(FileManager.default.fileExists(atPath: res.url.path))
     }
+
+    func test_micRecorder_repeatedConfigurationChangesDoNotCrash() throws {
+        try XCTSkipUnless(AudioTestEnv.micAvailable, "microphone not authorised")
+        let url = tmpWav()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let r = MicRecorder()
+        try r.start(writingTo: url)
+        // Hammer the config-change path while audio is flowing, to shake out the
+        // converter/tap race (review-focus: device change mid-recording).
+        for _ in 0..<40 {
+            NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: nil)
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        Thread.sleep(forTimeInterval: 0.2)
+        let res = r.stop()
+        XCTAssertGreaterThan(res.frameCount, 0)
+    }
 }

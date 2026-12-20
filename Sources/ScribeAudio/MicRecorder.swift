@@ -53,7 +53,10 @@ public final class MicRecorder {
     private func installTap() {
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
-        converter = AVAudioConverter(from: inFormat, to: targetFormat)
+        let newConverter = AVAudioConverter(from: inFormat, to: targetFormat)
+        // Publish the converter under the same lock `append` reads it under, so a
+        // configuration-change reinstall never races an in-flight tap callback.
+        lock.lock(); converter = newConverter; lock.unlock()
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, time in
             self?.append(buffer, at: time)
         }
