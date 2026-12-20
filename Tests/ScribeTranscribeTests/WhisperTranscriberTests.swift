@@ -39,6 +39,14 @@ final class WhisperTranscriberTests: XCTestCase {
         XCTAssertNoThrow(try WhisperTranscriber(modelPath: model).transcribe(wav: url))
     }
 
+    func test_transcribe_emptyAudio_returnsEmpty() throws {
+        let model = try testModelPath()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try WavWriter.write([], to: url)
+        XCTAssertEqual(try WhisperTranscriber(modelPath: model).transcribe(wav: url).count, 0)
+    }
+
     private func writeSilentWav(seconds: Double, to url: URL) throws {
         let frameCount = Int(seconds * 16000)
         try WavWriter.write([Int16](repeating: 0, count: frameCount), to: url)

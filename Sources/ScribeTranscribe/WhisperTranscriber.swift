@@ -29,6 +29,7 @@ public final class WhisperTranscriber {
 
     public func transcribe(wav url: URL, language: String = "en") throws -> [RawSegment] {
         let samples = try Self.loadMono16kFloat(url)
+        guard !samples.isEmpty else { return [] }
 
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         params.print_realtime = false
