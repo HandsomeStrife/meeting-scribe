@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "ScribeAudio", targets: ["ScribeAudio"]),
         .library(name: "ScribeTranscribe", targets: ["ScribeTranscribe"]),
         .library(name: "ScribeDiarize", targets: ["ScribeDiarize"]),
+        .library(name: "ScribeCalendar", targets: ["ScribeCalendar"]),
     ],
     dependencies: [
         .package(url: "https://github.com/k2-fsa/sherpa-onnx", exact: "2.0.4"),
@@ -44,6 +45,17 @@ let package = Package(
             name: "ScribeDiarizeTests",
             dependencies: ["ScribeDiarize", "ScribeCore"],
             resources: [.copy("Fixtures/two-speakers.wav")],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
+        .target(
+            name: "ScribeCalendar",
+            dependencies: ["ScribeCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "ScribeCalendarTests",
+            dependencies: ["ScribeCalendar", "ScribeCore"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
