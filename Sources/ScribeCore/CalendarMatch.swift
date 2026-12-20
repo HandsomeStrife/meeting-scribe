@@ -29,18 +29,24 @@ public func selectCalendarEvent(_ candidates: [CandidateEvent],
     let windowStart = meetingStart.timeIntervalSinceReferenceDate
     let windowEnd = meetingEnd.timeIntervalSinceReferenceDate
 
-    func overlapSeconds(_ e: CandidateEvent) -> Double {
-        max(0, min(windowEnd, e.end.timeIntervalSinceReferenceDate)
-                - max(windowStart, e.start.timeIntervalSinceReferenceDate))
+    // Intersection-over-union, so an event that tightly matches the window beats
+    // one that merely contains it (e.g. an all-day "WFH" event spanning the call).
+    func score(_ e: CandidateEvent) -> Double {
+        let eStart = e.start.timeIntervalSinceReferenceDate
+        let eEnd = e.end.timeIntervalSinceReferenceDate
+        let intersection = max(0, min(windowEnd, eEnd) - max(windowStart, eStart))
+        guard intersection > 0 else { return 0 }
+        let union = max(windowEnd, eEnd) - min(windowStart, eStart)
+        return union > 0 ? intersection / union : 0
     }
 
-    let overlapping = candidates.filter { overlapSeconds($0) > 0 }
+    let overlapping = candidates.filter { score($0) > 0 }
     guard !overlapping.isEmpty else { return nil }
 
     let hint = hintTitle?.lowercased()
 
     return overlapping.max { lhs, rhs in
-        let lo = overlapSeconds(lhs), ro = overlapSeconds(rhs)
+        let lo = score(lhs), ro = score(rhs)
         if lo != ro { return lo < ro }
 
         if let hint {
@@ -54,6 +60,31 @@ public func selectCalendarEvent(_ candidates: [CandidateEvent],
         if lStart != rStart { return lStart > rStart } // earlier start wins
         return lhs.id > rhs.id                          // stable final tiebreak
     }
+}
+
+/// Merge duplicate attendees, keyed by email (case-insensitive) or, failing that,
+/// name. The organizer and the self flags are OR-ed, so an attendee who is also
+/// the organizer appears once with `organizer: true` rather than twice. EventKit
+/// commonly returns the organizer as a separate object from its attendees entry.
+public func dedupeParticipants(_ participants: [Participant]) -> [Participant] {
+    var result: [Participant] = []
+    var indexByKey: [String: Int] = [:]
+
+    for p in participants {
+        let key = p.email.map { "e:\($0.lowercased())" } ?? "n:\(p.name.lowercased())"
+        if let i = indexByKey[key] {
+            let existing = result[i]
+            result[i] = Participant(
+                name: existing.name.isEmpty ? p.name : existing.name,
+                email: existing.email ?? p.email,
+                isSelf: existing.isSelf || p.isSelf,
+                organizer: existing.organizer || p.organizer)
+        } else {
+            indexByKey[key] = result.count
+            result.append(p)
+        }
+    }
+    return result
 }
 
 /// A cheap 0...1 similarity: the fraction of hint words that appear in the title.

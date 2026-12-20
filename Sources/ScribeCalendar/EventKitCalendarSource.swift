@@ -26,13 +26,15 @@ public struct EventKitCalendarSource {
     }
 
     static func candidate(from event: EKEvent) -> CandidateEvent {
-        var participants: [Participant] = []
-
+        // Build organizer first, then every attendee, then dedupe by email/name:
+        // EventKit often returns the organizer as a distinct object from its
+        // matching attendees entry, so a reference compare would list it twice.
+        var raw: [Participant] = []
         if let organizer = event.organizer {
-            participants.append(participant(from: organizer, isOrganizer: true))
+            raw.append(participant(from: organizer, isOrganizer: true))
         }
-        for attendee in event.attendees ?? [] where attendee !== event.organizer {
-            participants.append(participant(from: attendee, isOrganizer: false))
+        for attendee in event.attendees ?? [] {
+            raw.append(participant(from: attendee, isOrganizer: false))
         }
 
         return CandidateEvent(
@@ -40,7 +42,7 @@ public struct EventKitCalendarSource {
             title: event.title ?? "Meeting",
             start: event.startDate,
             end: event.endDate,
-            participants: participants
+            participants: dedupeParticipants(raw)
         )
     }
 
