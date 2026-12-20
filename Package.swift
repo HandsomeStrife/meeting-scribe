@@ -7,11 +7,21 @@ let package = Package(
     products: [
         .library(name: "ScribeCore", targets: ["ScribeCore"]),
         .library(name: "ScribeAudio", targets: ["ScribeAudio"]),
+        .library(name: "ScribeTranscribe", targets: ["ScribeTranscribe"]),
     ],
     targets: [
         .target(name: "ScribeCore"),
         .testTarget(name: "ScribeCoreTests", dependencies: ["ScribeCore"]),
+
         .target(name: "ScribeAudio", dependencies: ["ScribeCore"]),
         .testTarget(name: "ScribeAudioTests", dependencies: ["ScribeAudio"]),
+
+        .binaryTarget(name: "WhisperFramework", path: "Frameworks/whisper.xcframework"),
+        .target(name: "ScribeTranscribe", dependencies: ["ScribeCore", "WhisperFramework"]),
+        .testTarget(
+            name: "ScribeTranscribeTests",
+            dependencies: ["ScribeTranscribe", "ScribeAudio"],
+            resources: [.copy("Fixtures/jfk.wav")]
+        ),
     ]
 )
