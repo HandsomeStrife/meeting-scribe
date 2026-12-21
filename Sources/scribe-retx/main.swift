@@ -1,7 +1,6 @@
 import Foundation
 import ScribeCore
-import ScribeTranscribe
-import ScribeDiarize
+import ScribePipeline
 import ScribeDelivery
 
 // Re-transcribe the saved tracks of an already-recorded meeting with a different
@@ -55,44 +54,20 @@ struct ScribeRetx {
         let modelName = URL(fileURLWithPath: modelPath).deletingPathExtension().lastPathComponent
         FileHandle.standardError.write(Data("Transcribing both tracks with \(modelName)...\n".utf8))
 
-        let transcriber = try WhisperTranscriber(modelPath: URL(fileURLWithPath: modelPath))
-        let meSegments = labelSegments(try transcriber.transcribe(wav: micURL), as: .me)
-        var themSegments = labelSegments(try transcriber.transcribe(wav: themURL), as: .them)
-
-        let seg = DiarizeModelLocator.segmentationModel
-        let emb = DiarizeModelLocator.embeddingModel
-        if FileManager.default.fileExists(atPath: seg.path),
-           FileManager.default.fileExists(atPath: emb.path) {
-            let diar = try SpeakerDiarizer(segmentationModel: seg, embeddingModel: emb).diarize(wav: themURL)
-            themSegments = applyDiarization(to: themSegments, diarization: diar)
-        }
-
-        let merged = mergeTranscript(me: meSegments, them: themSegments)
-        let diarisedCount = distinctThemSpeakerCount(merged)
-        let speakerCountThem = diarisedCount > 0 ? diarisedCount : (themSegments.isEmpty ? 0 : 1)
-
-        let metadata = MeetingMetadata(
-            schemaVersion: 1,
-            meetingID: meetingID,
+        // Reuse the shared pipeline, pinning the original meeting id and a retx app_version,
+        // and skipping calendar enrichment (this is a re-run of already-captured audio).
+        let options = ProcessOptions(
+            modelPath: URL(fileURLWithPath: modelPath),
+            appBundleID: bundleID,
+            outDirectory: URL(fileURLWithPath: outPath),
+            diarize: true,
+            useCalendar: false,
             title: title,
-            titleSource: "argument",
-            sourceApp: SourceApp(name: bundleID, bundleID: bundleID),
-            platformGuess: (obj["platform_guess"] as? String) ?? "unknown",
-            startedAt: started,
-            endedAt: ended,
-            durationSeconds: Int(ended.timeIntervalSince(started)),
-            speakerCountThem: speakerCountThem,
-            micDevice: (obj["mic_device"] as? String) ?? "default input",
-            participants: nil,
-            calendarEvent: nil,
-            appVersion: "0.1.0-retx-\(modelName)",
-            host: (obj["host"] as? String) ?? "mac"
-        )
-
-        let markdown = renderMarkdown(metadata: metadata, segments: merged, timeZone: .current)
-        let document = TranscriptDocument(schemaVersion: 1, meetingID: meetingID, segments: merged)
-        let out = try TranscriptStore(baseDirectory: URL(fileURLWithPath: outPath))
-            .write(document: document, metadata: metadata, markdown: markdown)
+            meetingIDOverride: meetingID,
+            appVersion: "0.1.0-retx-\(modelName)")
+        let result = try await MeetingProcessor().process(
+            micURL: micURL, themURL: themURL, startedAt: started, endedAt: ended, options: options)
+        let out = result.folder
         print(out.path)
 
         // Deliver the re-transcribed contract files to cerberus, replacing any earlier
