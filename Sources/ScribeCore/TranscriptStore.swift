@@ -34,7 +34,7 @@ public struct TranscriptStore {
             try encoder.encode(document).write(to: staging.appendingPathComponent("transcript.json"))
             try encoder.encode(metadata).write(to: staging.appendingPathComponent("meta.json"))
             try Data(markdown.utf8).write(to: staging.appendingPathComponent("transcript.md"))
-            try encoder.encode(["state": "local"]).write(to: staging.appendingPathComponent("status.json"))
+            try writeStatus(StatusDoc(state: .local), toFolder: staging)
 
             if fm.fileExists(atPath: target.path) {
                 try fm.removeItem(at: target)

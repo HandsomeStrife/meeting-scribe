@@ -2,8 +2,7 @@ import Foundation
 import ScribeCore
 import ScribeAudio
 import ScribeTranscribe
-import ScribeDiarize
-import ScribeCalendar
+import ScribePipeline
 import ScribeDelivery
 
 func warn(_ message: String) {
@@ -96,87 +95,19 @@ struct ScribeRecord {
         let folder: URL
         var producedMeetingID = ""
         do {
-            let transcriber = try WhisperTranscriber(modelPath: modelPath)
-            let meSegments = labelSegments(try transcriber.transcribe(wav: captureResult.micURL), as: .me)
-            var themSegments = labelSegments(try transcriber.transcribe(wav: captureResult.themURL), as: .them)
-
-            // Diarise the far side (best-effort: a failure degrades to a flat `them`).
-            if options.diarize {
-                let seg = DiarizeModelLocator.segmentationModel
-                let emb = DiarizeModelLocator.embeddingModel
-                if FileManager.default.fileExists(atPath: seg.path),
-                   FileManager.default.fileExists(atPath: emb.path) {
-                    do {
-                        let diar = try SpeakerDiarizer(segmentationModel: seg, embeddingModel: emb)
-                            .diarize(wav: captureResult.themURL)
-                        themSegments = applyDiarization(to: themSegments, diarization: diar)
-                    } catch {
-                        warn("diarisation failed, keeping flat far side: \(error)")
-                    }
-                } else {
-                    warn("diarisation models missing; keeping flat far side (run Scripts/fetch-diarization-models.sh)")
-                }
-            }
-
-            let merged = mergeTranscript(me: meSegments, them: themSegments)
-            let diarisedCount = distinctThemSpeakerCount(merged)
-            let speakerCountThem = diarisedCount > 0 ? diarisedCount : (themSegments.isEmpty ? 0 : 1)
-
-            let rawTitle = options.title
-            var resolvedTitle = rawTitle.map(cleanMeetingTitle).flatMap { $0.isEmpty ? nil : $0 } ?? "Meeting"
-            var titleSource = rawTitle == nil ? "fallback-timestamp" : "argument"
-            var participants: [Participant]?
-            var calendarEvent: CalendarEventRef?
-
-            // Enrich from the calendar (best-effort: no access or no match just omits it).
-            if options.useCalendar {
-                do {
-                    let pad: TimeInterval = 300
-                    let candidates = try await EventKitCalendarSource().candidates(
-                        from: captureResult.startedAt.addingTimeInterval(-pad),
-                        to: captureResult.endedAt.addingTimeInterval(pad))
-                    if let match = selectCalendarEvent(candidates, meetingStart: captureResult.startedAt,
-                                                       meetingEnd: captureResult.endedAt, hintTitle: rawTitle) {
-                        participants = match.participants.isEmpty ? nil : match.participants
-                        calendarEvent = CalendarEventRef(id: match.id, title: match.title, matchedBy: "time-overlap")
-                        let matchedTitle = cleanMeetingTitle(match.title)
-                        if !matchedTitle.isEmpty {
-                            resolvedTitle = matchedTitle
-                            titleSource = "calendar"
-                        }
-                    }
-                } catch {
-                    warn("calendar lookup skipped: \(error)")
-                }
-            }
-
-            let meetingID = makeMeetingID(title: resolvedTitle, start: captureResult.startedAt,
-                                          calendar: .current, timeZone: .current)
-            producedMeetingID = meetingID
-            let duration = Int(captureResult.endedAt.timeIntervalSince(captureResult.startedAt))
-
-            let metadata = MeetingMetadata(
-                schemaVersion: 1,
-                meetingID: meetingID,
-                title: resolvedTitle,
-                titleSource: titleSource,
-                sourceApp: SourceApp(name: options.appBundleID, bundleID: options.appBundleID),
-                platformGuess: guessPlatform(fromURLOrTitle: rawTitle ?? options.appBundleID).rawValue,
-                startedAt: captureResult.startedAt,
-                endedAt: captureResult.endedAt,
-                durationSeconds: duration,
-                speakerCountThem: speakerCountThem,
-                micDevice: "default input",
-                participants: participants,
-                calendarEvent: calendarEvent,
-                appVersion: "0.1.0",
-                host: Host.current().localizedName ?? "mac"
-            )
-
-            let markdown = renderMarkdown(metadata: metadata, segments: merged, timeZone: .current)
-            let document = TranscriptDocument(schemaVersion: 1, meetingID: meetingID, segments: merged)
-            folder = try TranscriptStore(baseDirectory: outDirectory)
-                .write(document: document, metadata: metadata, markdown: markdown)
+            let processOptions = ProcessOptions(
+                modelPath: modelPath,
+                appBundleID: options.appBundleID,
+                outDirectory: outDirectory,
+                diarize: options.diarize,
+                useCalendar: options.useCalendar,
+                title: options.title)
+            let result = try await MeetingProcessor().process(
+                micURL: captureResult.micURL, themURL: captureResult.themURL,
+                startedAt: captureResult.startedAt, endedAt: captureResult.endedAt,
+                options: processOptions)
+            folder = result.folder
+            producedMeetingID = result.meetingID
         } catch {
             salvageRecording(from: tempDirectory, to: outDirectory,
                              reason: "transcription or save failed after a successful recording: \(error)")

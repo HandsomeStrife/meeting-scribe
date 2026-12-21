@@ -11,6 +11,9 @@ let package = Package(
         .library(name: "ScribeDiarize", targets: ["ScribeDiarize"]),
         .library(name: "ScribeCalendar", targets: ["ScribeCalendar"]),
         .library(name: "ScribeDelivery", targets: ["ScribeDelivery"]),
+        .library(name: "ScribePipeline", targets: ["ScribePipeline"]),
+        .library(name: "MeetingScribeKit", targets: ["MeetingScribeKit"]),
+        .executable(name: "MeetingScribe", targets: ["MeetingScribe"]),
     ],
     dependencies: [
         .package(url: "https://github.com/k2-fsa/sherpa-onnx", exact: "2.0.4"),
@@ -71,16 +74,43 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
+        .target(
+            name: "ScribePipeline",
+            dependencies: ["ScribeCore", "ScribeTranscribe", "ScribeDiarize", "ScribeCalendar"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "ScribePipelineTests",
+            dependencies: ["ScribePipeline", "ScribeCore"],
+            resources: [.copy("Fixtures/two-speakers.wav")],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
         .executableTarget(
             name: "scribe-record",
-            dependencies: ["ScribeCore", "ScribeAudio", "ScribeTranscribe",
-                           "ScribeDiarize", "ScribeCalendar", "ScribeDelivery"],
+            dependencies: ["ScribeCore", "ScribeAudio", "ScribeTranscribe", "ScribePipeline", "ScribeDelivery"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
         .executableTarget(
             name: "scribe-retx",
-            dependencies: ["ScribeCore", "ScribeTranscribe", "ScribeDiarize", "ScribeDelivery"],
+            dependencies: ["ScribeCore", "ScribeTranscribe", "ScribePipeline", "ScribeDelivery"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
+        .target(
+            name: "MeetingScribeKit",
+            dependencies: ["ScribeCore", "ScribeAudio", "ScribeTranscribe", "ScribePipeline", "ScribeDelivery"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "MeetingScribeKitTests",
+            dependencies: ["MeetingScribeKit"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .executableTarget(
+            name: "MeetingScribe",
+            dependencies: ["MeetingScribeKit", "ScribeCore"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
