@@ -77,5 +77,11 @@ let package = Package(
                            "ScribeDiarize", "ScribeCalendar", "ScribeDelivery"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+
+        .executableTarget(
+            name: "scribe-retx",
+            dependencies: ["ScribeCore", "ScribeTranscribe", "ScribeDiarize", "ScribeDelivery"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
