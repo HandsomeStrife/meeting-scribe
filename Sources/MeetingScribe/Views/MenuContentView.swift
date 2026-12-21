@@ -31,7 +31,7 @@ struct MenuContentView: View {
             switch pane {
             case .home: HomePane(coordinator: coordinator)
             case .history: RecentMeetingsView(coordinator: coordinator)
-            case .settings: SettingsView()
+            case .settings: SettingsView(coordinator: coordinator)
             case .permissions: PermissionsView()
             }
 

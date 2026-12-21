@@ -2,6 +2,7 @@ import SwiftUI
 import MeetingScribeKit
 
 struct SettingsView: View {
+    @ObservedObject var coordinator: RecordingCoordinator
     private let settings = AppSettings()
 
     @State private var targetApp = ""
@@ -22,7 +23,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Detect meetings automatically", isOn: $autoDetect)
-                    .onChange(of: autoDetect) { _, v in settings.autoDetect = v }
+                    .onChange(of: autoDetect) { _, v in coordinator.setAutoDetect(v) }
                 denyListEditor
                 Divider()
                 labeled("Record app (bundle id)", $targetApp) { settings.targetAppBundleID = $0 }
