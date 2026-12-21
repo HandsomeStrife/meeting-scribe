@@ -19,12 +19,47 @@ public final class RecordingCoordinator: ObservableObject {
     private let capture = AudioCapture()
     private var currentTempDir: URL?
     private var currentBundleID: String?
+    private var currentTitle: String?
+    private var autoStarted = false
     private var deliveryTimer: Timer?
     private var isDelivering = false
+
+    /// Set by the app to the detection engine's suppression hook, so a manual Stop or
+    /// discard tells detection not to immediately restart a meeting that is still live.
+    public var onManualOverride: (() -> Void)?
+
+    private var detection: DetectionEngine?
 
     public init() {
         refreshMeetings()
         startDeliveryTimer()
+        if settings.autoDetect { setAutoDetect(true) }
+    }
+
+    // MARK: Automatic detection
+
+    private func ensureDetection() -> DetectionEngine {
+        if let d = detection { return d }
+        let engine = DetectionEngine(
+            settings: settings,
+            onStart: { [weak self] meeting in self?.startAutomatic(meeting) },
+            onStop: { [weak self] tooShort in self?.autoStop(durationTooShort: tooShort) })
+        detection = engine
+        onManualOverride = { [weak engine] in engine?.suppressUntilMicCycle() }
+        return engine
+    }
+
+    /// Turn automatic detection on or off, starting/stopping the engine and reflecting the
+    /// listening state in the menu bar.
+    public func setAutoDetect(_ on: Bool) {
+        settings.autoDetect = on
+        if on {
+            ensureDetection().start()
+            setArmed(true)
+        } else {
+            detection?.stop()
+            setArmed(false)
+        }
     }
 
     // MARK: Paths
@@ -46,6 +81,21 @@ public final class RecordingCoordinator: ObservableObject {
             activity = .error("No app selected to record. Pick one in Settings.")
             return
         }
+        autoStarted = false
+        beginCapture(bundleID: bundleID, title: nil)
+    }
+
+    /// Automatic detection fired. Same path as a manual Record, with the detected app
+    /// and title. A no-op while already busy, so detection never double-starts.
+    public func startAutomatic(_ meeting: DetectedMeeting) {
+        guard !isRecording else { return }
+        if case .processing = activity { return }
+        if case .delivering = activity { return }
+        autoStarted = true
+        beginCapture(bundleID: meeting.bundleID, title: meeting.title)
+    }
+
+    private func beginCapture(bundleID: String, title: String?) {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("scribe-\(UUID().uuidString)", isDirectory: true)
         Task {
@@ -54,6 +104,7 @@ public final class RecordingCoordinator: ObservableObject {
                 try await capture.start(appBundleID: bundleID, into: temp)
                 currentTempDir = temp
                 currentBundleID = bundleID
+                currentTitle = title
                 activity = .recording(since: Date())
             } catch {
                 try? FileManager.default.removeItem(at: temp)
@@ -62,10 +113,42 @@ public final class RecordingCoordinator: ObservableObject {
         }
     }
 
+    /// Reflect that automatic detection is listening (or not), without ever overriding a
+    /// busy state.
+    public func setArmed(_ on: Bool) {
+        switch activity {
+        case .idle where on: activity = .armed
+        case .armed where !on: activity = .idle
+        default: break
+        }
+    }
+
+    /// Automatic detection decided the meeting ended. A too-short recording is discarded
+    /// without processing or delivery; otherwise it runs the normal stop path.
+    public func autoStop(durationTooShort: Bool) {
+        // Never touch a manually-started recording: it is the user's.
+        guard shouldAutoStop(isRecording: isRecording, autoStarted: autoStarted) else { return }
+        if shouldDiscardShort(durationTooShort) {
+            discardCapture()
+        } else {
+            finishAndProcess()
+        }
+    }
+
+    /// User pressed Stop. Suppress detection (the meeting may still be live) then process.
     public func stop() {
+        guard isRecording else { return }
+        onManualOverride?()
+        finishAndProcess()
+    }
+
+    private func finishAndProcess() {
         guard isRecording, let temp = currentTempDir, let bundleID = currentBundleID else { return }
+        let title = currentTitle
         currentTempDir = nil
         currentBundleID = nil
+        currentTitle = nil
+        autoStarted = false
         activity = .processing(meetingID: nil)
         let keepAudio = settings.keepAudio
         let options = ProcessOptions(
@@ -74,7 +157,7 @@ public final class RecordingCoordinator: ObservableObject {
             outDirectory: recordingsDir,
             diarize: settings.diarize,
             useCalendar: true,
-            title: nil)
+            title: title)
         Task {
             do {
                 let result = try await capture.stop()
@@ -93,7 +176,7 @@ public final class RecordingCoordinator: ObservableObject {
                 enqueue(meetingID: processed.meetingID, folder: processed.folder)
                 activity = .delivering
                 await runDeliveryPass()
-                activity = .idle
+                restIdle()
                 refreshMeetings()
             } catch {
                 var message = "Processing failed: \(error.localizedDescription)"
@@ -106,16 +189,30 @@ public final class RecordingCoordinator: ObservableObject {
         }
     }
 
+    /// User pressed "not a meeting, discard". Suppress detection then discard.
     public func discardCurrent() {
+        guard isRecording else { return }
+        onManualOverride?()
+        discardCapture()
+    }
+
+    private func discardCapture() {
         guard isRecording else { return }
         let temp = currentTempDir
         currentTempDir = nil
         currentBundleID = nil
-        activity = .idle
+        currentTitle = nil
+        autoStarted = false
+        restIdle()
         Task {
             _ = try? await capture.stop()
             if let temp { try? FileManager.default.removeItem(at: temp) }
         }
+    }
+
+    /// Return to the resting state: Listening when detection is on, otherwise Idle.
+    private func restIdle() {
+        activity = (settings.autoDetect && detection != nil) ? .armed : .idle
     }
 
     public func clearError() {

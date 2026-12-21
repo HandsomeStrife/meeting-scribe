@@ -31,7 +31,7 @@ struct MenuContentView: View {
             switch pane {
             case .home: HomePane(coordinator: coordinator)
             case .history: RecentMeetingsView(coordinator: coordinator)
-            case .settings: SettingsView()
+            case .settings: SettingsView(coordinator: coordinator)
             case .permissions: PermissionsView()
             }
 
@@ -67,6 +67,9 @@ struct HomePane: View {
             case .idle:
                 Text("Ready. Press Record when your meeting starts.").foregroundStyle(.secondary)
                 Button("Record") { coordinator.startManual() }.keyboardShortcut(.defaultAction)
+            case .armed:
+                Label("Listening for a meeting to start...", systemImage: "ear").foregroundStyle(.secondary)
+                Button("Record now") { coordinator.startManual() }.keyboardShortcut(.defaultAction)
             }
         }
     }

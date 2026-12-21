@@ -23,4 +23,23 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(AppActivity.recording(since: d1), AppActivity.recording(since: d1))
         XCTAssertNotEqual(AppActivity.recording(since: d1), AppActivity.recording(since: d2))
     }
+
+    func test_armedStateHasListeningLabelAndDistinctIcon() {
+        XCTAssertEqual(AppActivity.armed.label, "Listening")
+        XCTAssertFalse(AppActivity.armed.iconName.isEmpty)
+        let others = [AppActivity.idle, .recording(since: Date()), .processing(meetingID: nil),
+                      .delivering, .error("x")].map(\.iconName)
+        XCTAssertFalse(others.contains(AppActivity.armed.iconName))
+    }
+
+    func test_shouldDiscardShort() {
+        XCTAssertTrue(shouldDiscardShort(true))
+        XCTAssertFalse(shouldDiscardShort(false))
+    }
+
+    func test_shouldAutoStop_onlyActsOnAutoStartedRecording() {
+        XCTAssertTrue(shouldAutoStop(isRecording: true, autoStarted: true))
+        XCTAssertFalse(shouldAutoStop(isRecording: true, autoStarted: false)) // manual recording: hands off
+        XCTAssertFalse(shouldAutoStop(isRecording: false, autoStarted: true))
+    }
 }
