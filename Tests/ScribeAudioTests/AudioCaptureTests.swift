@@ -3,8 +3,9 @@ import XCTest
 
 final class AudioCaptureTests: XCTestCase {
     func test_capture_producesBothTracksAndWallClockBounds() async throws {
-        try XCTSkipUnless(AudioTestEnv.micAvailable && AudioTestEnv.screenRecordingGranted,
-                          "needs microphone and Screen Recording")
+        let capturable = await AudioTestEnv.toneAppCapturable()
+        try XCTSkipUnless(AudioTestEnv.micAvailable && capturable,
+                          "needs microphone, Screen Recording, and a running capturable \(AudioTestEnv.toneAppBundleID)")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
