@@ -57,3 +57,15 @@ public func classifyMeeting(frontTab: BrowserTab?, runningBundleIDs: [String], d
     }
     return nil
 }
+
+/// The meeting context to feed the detector. Prefer a freshly-detected meeting; otherwise,
+/// while a recording is already in progress, sustain the active meeting as long as its app
+/// is still running and not denied, so tabbing away to take notes does not split a call.
+public func effectiveMeeting(detected: DetectedMeeting?, active: DetectedMeeting?,
+                             runningBundleIDs: [String], denyList: Set<String>) -> DetectedMeeting? {
+    if let detected { return detected }
+    if let active, runningBundleIDs.contains(active.bundleID), !denyList.contains(active.bundleID) {
+        return active
+    }
+    return nil
+}

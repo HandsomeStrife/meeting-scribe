@@ -36,4 +36,10 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(shouldDiscardShort(true))
         XCTAssertFalse(shouldDiscardShort(false))
     }
+
+    func test_shouldAutoStop_onlyActsOnAutoStartedRecording() {
+        XCTAssertTrue(shouldAutoStop(isRecording: true, autoStarted: true))
+        XCTAssertFalse(shouldAutoStop(isRecording: true, autoStarted: false)) // manual recording: hands off
+        XCTAssertFalse(shouldAutoStop(isRecording: false, autoStarted: true))
+    }
 }

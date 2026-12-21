@@ -15,6 +15,8 @@ public final class DetectionEngine {
     private var detector = Detector()
     private var timer: Timer?
     private var suppressed = false
+    private var evaluating = false
+    private var activeMeeting: DetectedMeeting?
     private let pollInterval: TimeInterval = 5
 
     public init(settings: AppSettings = AppSettings(),
@@ -26,6 +28,7 @@ public final class DetectionEngine {
     }
 
     public func start() {
+        guard timer == nil else { return } // idempotent: a second start() must not add a timer
         mic.onChange = { [weak self] live in
             guard let self else { return }
             // A mic off->on edge (onChange only fires on a flip) is a new session: clear
@@ -53,20 +56,36 @@ public final class DetectionEngine {
         suppressed = true
     }
 
+    /// Read the browser tab off the main actor (AppleScript can block or trigger a TCC
+    /// prompt), then apply the detection step on the main actor. Single-flight so a timer
+    /// tick and a mic change do not overlap.
     private func evaluate(now: Date) {
-        guard settings.autoDetect else { return }
+        guard settings.autoDetect, !evaluating else { return }
+        evaluating = true
+        Task { @MainActor in
+            defer { self.evaluating = false }
+            let tab = await Task.detached { BrowserInspector.frontmostBrowserTab() }.value
+            self.step(tab: tab, now: now)
+        }
+    }
+
+    private func step(tab: BrowserTab?, now: Date) {
         let denied = Set(settings.denyList)
-        let tab = BrowserInspector.frontmostBrowserTab()
         let running = CaptureTargets.running().map(\.bundleID)
-        let meeting = classifyMeeting(frontTab: tab, runningBundleIDs: running, denyList: denied)
+        let detected = classifyMeeting(frontTab: tab, runningBundleIDs: running, denyList: denied)
+        // Sustain a live meeting while its app keeps running, so tabbing away does not split it.
+        let meeting = effectiveMeeting(detected: detected, active: activeMeeting,
+                                       runningBundleIDs: running, denyList: denied)
         let command = detector.update(micLive: mic.isLive, meeting: meeting, now: now)
         guard !suppressed else { return }
         switch command {
         case .none:
             break
         case .start(let m):
+            activeMeeting = m
             onStart(m)
         case .stop(let tooShort):
+            activeMeeting = nil
             onStop(tooShort)
         }
     }

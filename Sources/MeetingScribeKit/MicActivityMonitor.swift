@@ -5,12 +5,17 @@ import CoreAudio
 /// and reports a single coalesced "is any microphone live" Bool. This is the same signal
 /// behind the orange mic dot macOS shows: it flips when any process starts or stops using
 /// an input device, without needing to know which process.
+///
+/// All mutable state is confined to `queue`; `onChange` is delivered on the main queue.
+/// Listener blocks are retained so they can be removed by identity in `stop()`.
 public final class MicActivityMonitor {
     public var onChange: ((Bool) -> Void)?
-    public private(set) var isLive: Bool = false
 
     private let queue = DispatchQueue(label: "meeting-scribe.mic-activity")
-    private var listened: [AudioDeviceID] = []
+    private var deviceListeners: [AudioDeviceID: AudioObjectPropertyListenerBlock] = [:]
+    private var deviceListBlock: AudioObjectPropertyListenerBlock?
+    private var _isLive = false
+
     private var deviceListAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyDevices,
         mScope: kAudioObjectPropertyScopeGlobal,
@@ -22,39 +27,59 @@ public final class MicActivityMonitor {
 
     public init() {}
 
+    /// The last coalesced live state. Safe to read from any thread.
+    public var isLive: Bool { queue.sync { _isLive } }
+
     public func start() {
-        installDeviceListeners()
-        // React to devices appearing/disappearing (AirPods connect, etc.) by re-listening.
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &deviceListAddress, queue) { [weak self] _, _ in
-            self?.installDeviceListeners()
+        queue.async { [weak self] in
+            guard let self, self.deviceListBlock == nil else { return }
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                // Invoked on `queue`: the device set changed, re-listen.
+                self?.installDeviceListeners()
+            }
+            self.deviceListBlock = block
+            var addr = self.deviceListAddress
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, self.queue, block)
+            self.installDeviceListeners()
+            self.recompute()
         }
-        recompute()
     }
 
     public func stop() {
-        for dev in listened {
-            AudioObjectRemovePropertyListenerBlock(dev, &runningAddress, queue, { _, _ in })
+        queue.async { [weak self] in
+            guard let self else { return }
+            if let block = self.deviceListBlock {
+                var addr = self.deviceListAddress
+                AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, self.queue, block)
+                self.deviceListBlock = nil
+            }
+            var running = self.runningAddress
+            for (dev, block) in self.deviceListeners {
+                AudioObjectRemovePropertyListenerBlock(dev, &running, self.queue, block)
+            }
+            self.deviceListeners.removeAll()
         }
-        listened.removeAll()
     }
 
+    // MARK: - queue-confined internals
+
     private func installDeviceListeners() {
-        let inputs = inputDeviceIDs()
-        for dev in inputs where !listened.contains(dev) {
-            AudioObjectAddPropertyListenerBlock(dev, &runningAddress, queue) { [weak self] _, _ in
+        for dev in inputDeviceIDs() where deviceListeners[dev] == nil {
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 self?.recompute()
             }
-            listened.append(dev)
+            var running = runningAddress
+            AudioObjectAddPropertyListenerBlock(dev, &running, queue, block)
+            deviceListeners[dev] = block
         }
         recompute()
     }
 
     private func recompute() {
         let live = inputDeviceIDs().contains { isRunning($0) }
-        if live != isLive {
-            isLive = live
-            DispatchQueue.main.async { [weak self] in self?.onChange?(live) }
-        }
+        guard live != _isLive else { return }
+        _isLive = live
+        DispatchQueue.main.async { [weak self] in self?.onChange?(live) }
     }
 
     private func inputDeviceIDs() -> [AudioDeviceID] {

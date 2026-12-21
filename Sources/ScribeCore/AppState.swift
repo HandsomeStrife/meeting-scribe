@@ -41,3 +41,9 @@ public enum AppActivity: Equatable, Sendable {
 public func shouldDiscardShort(_ durationTooShort: Bool) -> Bool {
     durationTooShort
 }
+
+/// Automatic detection may only stop a recording it started itself: a manually-started
+/// recording is the user's, and detection never touches it (manual override is absolute).
+public func shouldAutoStop(isRecording: Bool, autoStarted: Bool) -> Bool {
+    isRecording && autoStarted
+}

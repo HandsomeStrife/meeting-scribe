@@ -20,6 +20,7 @@ public final class RecordingCoordinator: ObservableObject {
     private var currentTempDir: URL?
     private var currentBundleID: String?
     private var currentTitle: String?
+    private var autoStarted = false
     private var deliveryTimer: Timer?
     private var isDelivering = false
 
@@ -80,6 +81,7 @@ public final class RecordingCoordinator: ObservableObject {
             activity = .error("No app selected to record. Pick one in Settings.")
             return
         }
+        autoStarted = false
         beginCapture(bundleID: bundleID, title: nil)
     }
 
@@ -89,6 +91,7 @@ public final class RecordingCoordinator: ObservableObject {
         guard !isRecording else { return }
         if case .processing = activity { return }
         if case .delivering = activity { return }
+        autoStarted = true
         beginCapture(bundleID: meeting.bundleID, title: meeting.title)
     }
 
@@ -123,7 +126,8 @@ public final class RecordingCoordinator: ObservableObject {
     /// Automatic detection decided the meeting ended. A too-short recording is discarded
     /// without processing or delivery; otherwise it runs the normal stop path.
     public func autoStop(durationTooShort: Bool) {
-        guard isRecording else { return }
+        // Never touch a manually-started recording: it is the user's.
+        guard shouldAutoStop(isRecording: isRecording, autoStarted: autoStarted) else { return }
         if shouldDiscardShort(durationTooShort) {
             discardCapture()
         } else {
@@ -144,6 +148,7 @@ public final class RecordingCoordinator: ObservableObject {
         currentTempDir = nil
         currentBundleID = nil
         currentTitle = nil
+        autoStarted = false
         activity = .processing(meetingID: nil)
         let keepAudio = settings.keepAudio
         let options = ProcessOptions(
@@ -197,6 +202,7 @@ public final class RecordingCoordinator: ObservableObject {
         currentTempDir = nil
         currentBundleID = nil
         currentTitle = nil
+        autoStarted = false
         restIdle()
         Task {
             _ = try? await capture.stop()
