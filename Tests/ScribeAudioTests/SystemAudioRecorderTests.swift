@@ -3,7 +3,9 @@ import XCTest
 
 final class SystemAudioRecorderTests: XCTestCase {
     func test_systemAudio_recordsChosenAppToValidWav() async throws {
-        try XCTSkipUnless(AudioTestEnv.screenRecordingGranted, "Screen Recording not granted")
+        let capturable = await AudioTestEnv.toneAppCapturable()
+        try XCTSkipUnless(capturable,
+                          "needs Screen Recording and a running capturable \(AudioTestEnv.toneAppBundleID)")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: url) }
 
