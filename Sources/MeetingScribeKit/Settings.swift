@@ -41,4 +41,13 @@ public struct AppSettings {
         get { defaults.object(forKey: "keepAudio") as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: "keepAudio") }
     }
+    public var autoDetect: Bool {
+        get { defaults.object(forKey: "autoDetect") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "autoDetect") }
+    }
+    /// Bundle ids that must never trigger automatic recording.
+    public var denyList: [String] {
+        get { defaults.stringArray(forKey: "denyList") ?? [] }
+        nonmutating set { defaults.set(newValue, forKey: "denyList") }
+    }
 }
