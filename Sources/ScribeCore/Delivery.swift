@@ -72,7 +72,7 @@ public func deliveryBackoff(attempts: Int) -> TimeInterval {
 }
 
 /// A meeting waiting to be delivered, with its retry bookkeeping.
-public struct PendingDelivery: Equatable, Sendable {
+public struct PendingDelivery: Equatable, Sendable, Codable {
     public let meetingID: String
     public let folder: URL
     public var attempts: Int
@@ -87,7 +87,7 @@ public struct PendingDelivery: Equatable, Sendable {
 }
 
 /// The set of meetings pending delivery, with backoff-scheduled retries.
-public struct DeliveryQueue: Equatable, Sendable {
+public struct DeliveryQueue: Equatable, Sendable, Codable {
     private var items: [PendingDelivery]
 
     public init(items: [PendingDelivery] = []) {
@@ -118,4 +118,20 @@ public struct DeliveryQueue: Equatable, Sendable {
     }
 
     public var all: [PendingDelivery] { items }
+}
+
+/// Load the persisted delivery queue. A missing or corrupt file yields an empty queue
+/// rather than throwing, so a bad file never blocks app launch.
+public func loadDeliveryQueue(from url: URL) -> DeliveryQueue {
+    guard let data = try? Data(contentsOf: url),
+          let queue = try? JSONDecoder().decode(DeliveryQueue.self, from: data) else {
+        return DeliveryQueue()
+    }
+    return queue
+}
+
+/// Persist the delivery queue atomically.
+public func saveDeliveryQueue(_ queue: DeliveryQueue, to url: URL) throws {
+    let data = try JSONEncoder().encode(queue)
+    try data.write(to: url, options: .atomic)
 }
