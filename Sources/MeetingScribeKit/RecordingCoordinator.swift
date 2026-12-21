@@ -20,6 +20,7 @@ public final class RecordingCoordinator: ObservableObject {
     private var currentTempDir: URL?
     private var currentBundleID: String?
     private var deliveryTimer: Timer?
+    private var isDelivering = false
 
     public init() {
         refreshMeetings()
@@ -95,7 +96,11 @@ public final class RecordingCoordinator: ObservableObject {
                 activity = .idle
                 refreshMeetings()
             } catch {
-                activity = .error("Processing failed: \(error.localizedDescription)")
+                var message = "Processing failed: \(error.localizedDescription)"
+                if let rescued = salvageTempRecording(from: temp, into: recordingsDir) {
+                    message += "\nYour recording was kept at: \(rescued.path)"
+                }
+                activity = .error(message)
                 refreshMeetings()
             }
         }
@@ -148,37 +153,36 @@ public final class RecordingCoordinator: ObservableObject {
         Task { await runDeliveryPass(); refreshMeetings() }
     }
 
-    /// Attempt due deliveries (or force one meeting) off the main actor, then reflect each
-    /// outcome into that meeting's status.json. Uses the tested drainDueDeliveries via a
-    /// blocking adapter so the queue-mutation logic stays in one place.
+    /// Attempt due deliveries (or force one meeting) and reflect each outcome into that
+    /// meeting's status.json. All queue-file I/O happens here on the main actor, and a
+    /// single-flight guard prevents a timer tick from racing a stop/retry pass, so the
+    /// load-modify-save of delivery-queue.json is never interleaved. The SSH transport is
+    /// awaited off the main actor via a detached task, so the main thread never blocks.
+    /// The tested drainDueDeliveries applies the precomputed outcomes to the queue.
     private func runDeliveryPass(force: String? = nil) async {
+        guard !isDelivering else { return }
+        isDelivering = true
+        defer { isDelivering = false }
+
         let target = deliveryTarget()
-        let queueURL = self.queueURL
-        let recordingsDir = self.recordingsDir
-        let events = await Task.detached { () -> [DeliveryEvent] in
-            var q = loadDeliveryQueue(from: queueURL)
-            if let force { q.enqueue(PendingDelivery(meetingID: force,
-                folder: recordingsDir.appendingPathComponent(force), attempts: 0,
-                nextAttemptAt: Date(timeIntervalSince1970: 0))) }
-            let evs = drainDueDeliveries(queue: &q, now: Date()) { pending in
-                let sem = DispatchSemaphore(value: 0)
-                let box = OutcomeBox()
-                Task {
-                    do {
-                        try await SSHDelivery(target: target)
-                            .deliver(meetingFolder: pending.folder, meetingID: pending.meetingID)
-                        box.outcome = .delivered
-                    } catch {
-                        box.outcome = .failed(String(describing: error))
-                    }
-                    sem.signal()
-                }
-                sem.wait()
-                return box.outcome
-            }
-            try? saveDeliveryQueue(q, to: queueURL)
-            return evs
-        }.value
+        try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+        var queue = loadDeliveryQueue(from: queueURL)
+        if let force {
+            queue.enqueue(PendingDelivery(meetingID: force,
+                folder: recordingsDir.appendingPathComponent(force),
+                attempts: 0, nextAttemptAt: Date(timeIntervalSince1970: 0)))
+        }
+
+        let now = Date()
+        var outcomes: [String: DeliveryOutcome] = [:]
+        for pending in queue.due(now: now) {
+            outcomes[pending.meetingID] = await Self.attemptDelivery(pending, target: target)
+        }
+
+        let events = drainDueDeliveries(queue: &queue, now: now) { pending in
+            outcomes[pending.meetingID] ?? .failed("not attempted")
+        }
+        try? saveDeliveryQueue(queue, to: queueURL)
 
         for event in events {
             let folder = recordingsDir.appendingPathComponent(event.meetingID)
@@ -187,6 +191,19 @@ public final class RecordingCoordinator: ObservableObject {
             try? writeStatus(StatusDoc(state: event.newState, attempts: event.attempts, lastError: lastError),
                              toFolder: folder)
         }
+    }
+
+    /// Run one SSH delivery off the main actor, mapping success/failure to an outcome.
+    private static func attemptDelivery(_ pending: PendingDelivery, target: DeliveryTarget) async -> DeliveryOutcome {
+        await Task.detached {
+            do {
+                try await SSHDelivery(target: target)
+                    .deliver(meetingFolder: pending.folder, meetingID: pending.meetingID)
+                return DeliveryOutcome.delivered
+            } catch {
+                return DeliveryOutcome.failed(String(describing: error))
+            }
+        }.value
     }
 
     private func startDeliveryTimer() {
@@ -221,9 +238,4 @@ public final class RecordingCoordinator: ObservableObject {
         try? saveDeliveryQueue(q, to: queueURL)
         refreshMeetings()
     }
-}
-
-/// A mutable, Sendable-relaxed box to carry an async outcome back across the blocking adapter.
-final class OutcomeBox: @unchecked Sendable {
-    var outcome: DeliveryOutcome = .failed("unknown")
 }
