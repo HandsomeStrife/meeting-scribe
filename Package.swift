@@ -12,6 +12,8 @@ let package = Package(
         .library(name: "ScribeCalendar", targets: ["ScribeCalendar"]),
         .library(name: "ScribeDelivery", targets: ["ScribeDelivery"]),
         .library(name: "ScribePipeline", targets: ["ScribePipeline"]),
+        .library(name: "MeetingScribeKit", targets: ["MeetingScribeKit"]),
+        .executable(name: "MeetingScribe", targets: ["MeetingScribe"]),
     ],
     dependencies: [
         .package(url: "https://github.com/k2-fsa/sherpa-onnx", exact: "2.0.4"),
@@ -93,6 +95,22 @@ let package = Package(
         .executableTarget(
             name: "scribe-retx",
             dependencies: ["ScribeCore", "ScribeTranscribe", "ScribePipeline", "ScribeDelivery"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
+        .target(
+            name: "MeetingScribeKit",
+            dependencies: ["ScribeCore", "ScribeAudio", "ScribeTranscribe", "ScribePipeline", "ScribeDelivery"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "MeetingScribeKitTests",
+            dependencies: ["MeetingScribeKit"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .executableTarget(
+            name: "MeetingScribe",
+            dependencies: ["MeetingScribeKit", "ScribeCore"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
