@@ -14,10 +14,17 @@ struct SettingsView: View {
     @State private var keepAudio = true
     @State private var launchAtLogin = false
     @State private var launchError: String?
+    @State private var autoDetect = true
+    @State private var denyList: [String] = []
+    @State private var denyEntry = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
+                Toggle("Detect meetings automatically", isOn: $autoDetect)
+                    .onChange(of: autoDetect) { _, v in settings.autoDetect = v }
+                denyListEditor
+                Divider()
                 labeled("Record app (bundle id)", $targetApp) { settings.targetAppBundleID = $0 }
                 labeled("Whisper model file", $model) { settings.modelName = $0 }
                 Toggle("Diarise far side", isOn: $diarize)
@@ -48,7 +55,41 @@ struct SettingsView: View {
             identity = settings.identityFile
             keepAudio = settings.keepAudio
             launchAtLogin = LaunchAtLogin.isEnabled
+            autoDetect = settings.autoDetect
+            denyList = settings.denyList
         }
+    }
+
+    private var denyListEditor: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Never auto-record these apps (bundle id)").font(.caption).foregroundStyle(.secondary)
+            ForEach(denyList, id: \.self) { id in
+                HStack {
+                    Text(id).font(.caption)
+                    Spacer()
+                    Button(role: .destructive) { removeDenied(id) } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                }
+            }
+            HStack {
+                TextField("com.example.app", text: $denyEntry).textFieldStyle(.roundedBorder)
+                Button("Add") { addDenied() }.disabled(denyEntry.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .disabled(!autoDetect)
+    }
+
+    private func addDenied() {
+        let id = denyEntry.trimmingCharacters(in: .whitespaces)
+        guard !id.isEmpty, !denyList.contains(id) else { return }
+        denyList.append(id)
+        settings.denyList = denyList
+        denyEntry = ""
+    }
+
+    private func removeDenied(_ id: String) {
+        denyList.removeAll { $0 == id }
+        settings.denyList = denyList
     }
 
     private func labeled(_ title: String, _ binding: Binding<String>, onCommit: @escaping (String) -> Void) -> some View {
