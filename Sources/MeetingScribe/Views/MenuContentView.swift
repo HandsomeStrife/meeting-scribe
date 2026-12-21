@@ -67,6 +67,9 @@ struct HomePane: View {
             case .idle:
                 Text("Ready. Press Record when your meeting starts.").foregroundStyle(.secondary)
                 Button("Record") { coordinator.startManual() }.keyboardShortcut(.defaultAction)
+            case .armed:
+                Label("Listening for a meeting to start...", systemImage: "ear").foregroundStyle(.secondary)
+                Button("Record now") { coordinator.startManual() }.keyboardShortcut(.defaultAction)
             }
         }
     }
