@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var targetApp = ""
     @State private var model = ""
     @State private var diarize = true
+    @State private var deliveryMode = "ssh"
+    @State private var localFolderPath = ""
     @State private var host = ""
     @State private var path = ""
     @State private var sshConfig = ""
@@ -31,10 +33,20 @@ struct SettingsView: View {
                 Toggle("Diarise far side", isOn: $diarize)
                     .onChange(of: diarize) { _, v in settings.diarize = v }
                 Divider()
-                labeled("cerberus host alias", $host) { settings.destinationHost = $0 }
-                labeled("Destination path", $path) { settings.destinationPath = $0 }
-                labeled("SSH config (optional)", $sshConfig) { settings.sshConfigPath = $0 }
-                labeled("Identity file (optional)", $identity) { settings.identityFile = $0 }
+                Picker("Deliver finished meetings", selection: $deliveryMode) {
+                    Text("Over SSH").tag("ssh")
+                    Text("To a local folder").tag("local")
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: deliveryMode) { _, v in settings.deliveryMode = v }
+                if deliveryMode == "ssh" {
+                    labeled("cerberus host alias", $host) { settings.destinationHost = $0 }
+                    labeled("Destination path", $path) { settings.destinationPath = $0 }
+                    labeled("SSH config (optional)", $sshConfig) { settings.sshConfigPath = $0 }
+                    labeled("Identity file (optional)", $identity) { settings.identityFile = $0 }
+                } else {
+                    localFolderChooser
+                }
                 Divider()
                 Toggle("Keep audio locally", isOn: $keepAudio)
                     .onChange(of: keepAudio) { _, v in settings.keepAudio = v }
@@ -50,6 +62,8 @@ struct SettingsView: View {
             targetApp = settings.targetAppBundleID
             model = settings.modelName
             diarize = settings.diarize
+            deliveryMode = settings.deliveryMode
+            localFolderPath = settings.localFolderPath
             host = settings.destinationHost
             path = settings.destinationPath
             sshConfig = settings.sshConfigPath
@@ -58,6 +72,36 @@ struct SettingsView: View {
             launchAtLogin = LaunchAtLogin.isEnabled
             autoDetect = settings.autoDetect
             denyList = settings.denyList
+        }
+    }
+
+    private var localFolderChooser: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(localFolderPath.isEmpty ? "No folder chosen" : localFolderPath)
+                    .font(.caption)
+                    .foregroundStyle(localFolderPath.isEmpty ? .secondary : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Button("Choose...") { chooseLocalFolder() }
+            }
+            if localFolderPath.isEmpty {
+                Text("Choose a folder to deliver to. A synced folder (Dropbox, iCloud) will carry transcripts onward.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func chooseLocalFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK, let url = panel.url {
+            localFolderPath = url.path
+            settings.localFolderPath = url.path
         }
     }
 
