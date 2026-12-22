@@ -29,6 +29,16 @@ public enum BrowserInspector {
         }
     }
 
+    /// Fire one harmless Apple Events send to `bundleID` so macOS shows the real Automation
+    /// prompt in context (and populates the otherwise-empty Automation pane). Does nothing
+    /// useful with the result; onboarding cannot verify the grant, only provoke the prompt.
+    public static func triggerAutomationPrompt(forBundleID bundleID: String) {
+        let source = "tell application id \"\(bundleID)\" to count windows"
+        guard let apple = NSAppleScript(source: source) else { return }
+        var errorInfo: NSDictionary?
+        _ = apple.executeAndReturnError(&errorInfo)
+    }
+
     /// The frontmost app's active browser tab, or nil if it is not a known browser or
     /// the tab cannot be read.
     public static func frontmostBrowserTab() -> BrowserTab? {

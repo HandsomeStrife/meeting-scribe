@@ -43,8 +43,8 @@ struct ScribeRecord {
     static func main() async throws {
         let usage = """
         usage: scribe-record --app <bundleID> [--title <t>] [--model <path>] [--out <dir>] [--seconds <n>]
-                             [--no-diarize] [--no-calendar] [--deliver] [--dest-host <h>] [--dest-path <p>]
-                             [--ssh-config <path>] [--identity <path>]
+                             [--no-diarize] [--no-calendar] [--deliver] [--deliver-local <dir>]
+                             [--dest-host <h>] [--dest-path <p>] [--ssh-config <path>] [--identity <path>]
         """
 
         let options: RecordOptions
@@ -124,9 +124,19 @@ struct ScribeRecord {
 
         print(folder.path)
 
-        // Deliver the transcript (not the audio) to cerberus. The local copy is the
-        // source of truth: a delivery failure is reported, never fatal.
-        if options.deliver {
+        // Deliver the transcript (not the audio) to the chosen destination. The local copy is
+        // the source of truth: a delivery failure is reported, never fatal.
+        if let localPath = options.deliverLocalPath {
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("scribe-local-staging", isDirectory: true)
+            do {
+                try await LocalFolderDelivery(base: URL(fileURLWithPath: localPath), stagingRoot: staging)
+                    .deliver(meetingFolder: folder, meetingID: producedMeetingID)
+                print("Delivered to \(localPath)/\(producedMeetingID)")
+            } catch {
+                warn("delivery failed (local copy kept at \(folder.path)): \(error)")
+            }
+        } else if options.deliver {
             let target = DeliveryTarget(hostAlias: options.destinationHost, basePath: options.destinationPath,
                                         sshConfigPath: options.sshConfigPath, identityFile: options.identityFile)
             do {

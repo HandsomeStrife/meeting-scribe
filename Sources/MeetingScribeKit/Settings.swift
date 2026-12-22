@@ -21,6 +21,22 @@ public struct AppSettings {
         get { defaults.object(forKey: "diarize") as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: "diarize") }
     }
+    /// Delivery destination mode: "ssh" (default) or "local".
+    public var deliveryMode: String {
+        get { string("deliveryMode", "ssh") }
+        nonmutating set { defaults.set(newValue, forKey: "deliveryMode") }
+    }
+    /// Local delivery folder (empty until the user chooses one). A plain POSIX path; the app
+    /// is unsandboxed, so no security-scoped bookmark is needed.
+    public var localFolderPath: String {
+        get { string("localFolderPath", "") }
+        nonmutating set { defaults.set(newValue, forKey: "localFolderPath") }
+    }
+    /// Whether the guided first-run setup has been completed and dismissed.
+    public var hasCompletedOnboarding: Bool {
+        get { defaults.object(forKey: "hasCompletedOnboarding") as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: "hasCompletedOnboarding") }
+    }
     public var destinationHost: String {
         get { string("destinationHost", "cerberus") }
         nonmutating set { defaults.set(newValue, forKey: "destinationHost") }

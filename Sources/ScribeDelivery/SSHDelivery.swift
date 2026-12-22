@@ -4,12 +4,15 @@ import ScribeCore
 public enum DeliveryError: Error, Equatable {
     case missingFile(String)
     case commandFailed(command: String, stderr: String)
+    /// A local-folder delivery step failed. `underlying` is the description of the
+    /// thrown error, kept as a String so the enum stays Equatable.
+    case localFailure(path: String, underlying: String)
 }
 
 /// Delivers a finished meeting folder to the destination host over ssh/scp,
 /// using the command plans built in ScribeCore. The three contract files are
 /// staged then atomically moved into place with a `.complete` marker.
-public struct SSHDelivery {
+public struct SSHDelivery: MeetingDelivery, Sendable {
     private let target: DeliveryTarget
     private static let contractFiles = ["transcript.md", "transcript.json", "meta.json"]
 

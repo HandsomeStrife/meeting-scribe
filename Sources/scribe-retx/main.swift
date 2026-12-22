@@ -26,7 +26,8 @@ struct ScribeRetx {
               let modelPath = arg("--model", args),
               let outPath = arg("--out", args) else {
             die("usage: scribe-retx --folder <recorded meeting dir> --model <ggml .bin> --out <dir>\n" +
-                "            [--deliver] [--dest-host <h>] [--dest-path <p>] [--ssh-config <path>] [--identity <path>]")
+                "            [--deliver] [--deliver-local <dir>] [--dest-host <h>] [--dest-path <p>]\n" +
+                "            [--ssh-config <path>] [--identity <path>]")
         }
 
         let folder = URL(fileURLWithPath: folderPath)
@@ -70,9 +71,20 @@ struct ScribeRetx {
         let out = result.folder
         print(out.path)
 
-        // Deliver the re-transcribed contract files to cerberus, replacing any earlier
-        // version at the same meeting id. The local copy stays the source of truth.
-        if args.contains("--deliver") {
+        // Deliver the re-transcribed contract files to the chosen destination, replacing any
+        // earlier version at the same meeting id. The local copy stays the source of truth.
+        if let localPath = arg("--deliver-local", args) {
+            if args.contains("--deliver") { die("--deliver and --deliver-local are mutually exclusive") }
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("scribe-local-staging", isDirectory: true)
+            do {
+                try await LocalFolderDelivery(base: URL(fileURLWithPath: localPath), stagingRoot: staging)
+                    .deliver(meetingFolder: out, meetingID: meetingID)
+                print("Delivered to \(localPath)/\(meetingID)")
+            } catch {
+                die("delivery failed (local copy kept at \(out.path)): \(error)")
+            }
+        } else if args.contains("--deliver") {
             let target = DeliveryTarget(
                 hostAlias: arg("--dest-host", args) ?? "cerberus",
                 basePath: arg("--dest-path", args) ?? "/srv/apps/transcripts/storage/incoming",

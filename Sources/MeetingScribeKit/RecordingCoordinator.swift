@@ -227,13 +227,19 @@ public final class RecordingCoordinator: ObservableObject {
 
     // MARK: Delivery
 
-    private func deliveryTarget() -> DeliveryTarget {
-        DeliveryTarget(
-            hostAlias: settings.destinationHost,
-            basePath: settings.destinationPath,
+    /// The resolved delivery destination from settings, or nil when local mode is selected
+    /// but no folder has been chosen (unconfigured: meetings wait rather than fail).
+    private func deliveryDestination() -> DeliveryDestination? {
+        resolveDeliveryDestination(
+            mode: settings.deliveryMode,
+            host: settings.destinationHost,
+            path: settings.destinationPath,
             sshConfigPath: settings.sshConfigPath.isEmpty ? nil : settings.sshConfigPath,
-            identityFile: settings.identityFile.isEmpty ? nil : settings.identityFile)
+            identityFile: settings.identityFile.isEmpty ? nil : settings.identityFile,
+            localFolderPath: settings.localFolderPath)
     }
+
+    private var localStagingRoot: URL { supportDir.appendingPathComponent("local-staging", isDirectory: true) }
 
     private func enqueue(meetingID: String, folder: URL) {
         var q = loadDeliveryQueue(from: queueURL)
@@ -261,7 +267,8 @@ public final class RecordingCoordinator: ObservableObject {
         isDelivering = true
         defer { isDelivering = false }
 
-        let target = deliveryTarget()
+        // Unconfigured (local mode, no folder chosen): leave the queue intact so meetings wait.
+        guard let destination = deliveryDestination() else { return }
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
         var queue = loadDeliveryQueue(from: queueURL)
         if let force {
@@ -273,7 +280,8 @@ public final class RecordingCoordinator: ObservableObject {
         let now = Date()
         var outcomes: [String: DeliveryOutcome] = [:]
         for pending in queue.due(now: now) {
-            outcomes[pending.meetingID] = await Self.attemptDelivery(pending, target: target)
+            outcomes[pending.meetingID] = await Self.attemptDelivery(
+                pending, destination: destination, localStagingRoot: localStagingRoot)
         }
 
         let events = drainDueDeliveries(queue: &queue, now: now) { pending in
@@ -290,12 +298,20 @@ public final class RecordingCoordinator: ObservableObject {
         }
     }
 
-    /// Run one SSH delivery off the main actor, mapping success/failure to an outcome.
-    private static func attemptDelivery(_ pending: PendingDelivery, target: DeliveryTarget) async -> DeliveryOutcome {
-        await Task.detached {
+    /// Run one delivery off the main actor, mapping success/failure to an outcome. The
+    /// executor is chosen from the destination; both conform to MeetingDelivery.
+    private static func attemptDelivery(_ pending: PendingDelivery, destination: DeliveryDestination,
+                                        localStagingRoot: URL) async -> DeliveryOutcome {
+        let executor: any MeetingDelivery
+        switch destination {
+        case .ssh(let target):
+            executor = SSHDelivery(target: target)
+        case .localFolder(let base):
+            executor = LocalFolderDelivery(base: base, stagingRoot: localStagingRoot)
+        }
+        return await Task.detached {
             do {
-                try await SSHDelivery(target: target)
-                    .deliver(meetingFolder: pending.folder, meetingID: pending.meetingID)
+                try await executor.deliver(meetingFolder: pending.folder, meetingID: pending.meetingID)
                 return DeliveryOutcome.delivered
             } catch {
                 return DeliveryOutcome.failed(String(describing: error))

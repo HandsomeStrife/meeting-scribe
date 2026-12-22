@@ -36,7 +36,11 @@ struct MenuContentView: View {
             }
 
             Divider()
-            Button("Quit Meeting Scribe") { NSApplication.shared.terminate(nil) }
+            HStack {
+                Button("Set up...") { AppDelegate.shared?.presentOnboarding() }
+                Spacer()
+                Button("Quit Meeting Scribe") { NSApplication.shared.terminate(nil) }
+            }
         }
         .padding(12)
     }
