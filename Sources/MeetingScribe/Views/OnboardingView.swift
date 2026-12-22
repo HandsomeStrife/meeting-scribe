@@ -4,7 +4,10 @@ import MeetingScribeKit
 
 /// Tracks live permission status plus which steps the user has acted on this session, and
 /// recomputes the onboarding plan. The `actedThisSession` bit is what distinguishes a never
-/// granted Screen Recording from one granted after this process launched.
+/// granted Screen Recording from one granted after this process launched. Lifecycle (start /
+/// stop) is driven by the AppDelegate that owns the window, not by SwiftUI appearance
+/// callbacks, because the window is a manually managed NSWindow whose view hierarchy is not
+/// torn down on close.
 @MainActor
 final class OnboardingModel: ObservableObject {
     @Published private(set) var plan: OnboardingPlan = onboardingPlan(inputs: [:])
@@ -12,6 +15,7 @@ final class OnboardingModel: ObservableObject {
     private var timer: Timer?
 
     func start() {
+        timer?.invalidate()
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
@@ -32,24 +36,31 @@ final class OnboardingModel: ObservableObject {
         plan = onboardingPlan(inputs: inputs)
     }
 
-    /// Perform a step's action and mark it acted-on, then refresh.
+    /// Request the OS prompt (or trigger the Automation prompt) for a step, and mark it acted.
     func act(_ kind: PermissionKind) {
         acted.insert(kind)
         switch kind {
         case .microphone, .calendars, .screenRecording:
             Task { await Permissions.request(kind); refresh() }
         case .accessibility:
-            NSWorkspace.shared.open(kind.settingsURL)
-            refresh()
+            openSettings(kind)
         case .appleEvents:
             BrowserInspector.triggerAutomationPrompt(forBundleID: AppSettings().targetAppBundleID)
             refresh()
         }
     }
+
+    /// Deep-link to the permission's System Settings pane, and mark it acted. Used when a
+    /// permission is already denied (the OS prompt will not re-appear) or has no prompt.
+    func openSettings(_ kind: PermissionKind) {
+        acted.insert(kind)
+        NSWorkspace.shared.open(kind.settingsURL)
+        refresh()
+    }
 }
 
 struct OnboardingView: View {
-    @StateObject private var model = OnboardingModel()
+    @ObservedObject var model: OnboardingModel
     let onDone: () -> Void
 
     var body: some View {
@@ -79,8 +90,6 @@ struct OnboardingView: View {
         }
         .padding(20)
         .frame(width: 460)
-        .onAppear { model.start() }
-        .onDisappear { model.stop() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refresh()
         }
@@ -112,10 +121,24 @@ struct OnboardingView: View {
             EmptyView()
         case .needsRelaunch:
             Button("Quit and reopen") { Relaunch.relaunch() }
-        case .needsGrant:
-            Button(step.kind == .accessibility ? "Open Settings" : "Grant") { model.act(step.kind) }
         case .unverifiable:
-            Button("Enable") { model.act(step.kind) }
+            Button("Enable") { model.act(.appleEvents) }
+        case .needsGrant:
+            switch step.kind {
+            case .screenRecording:
+                // No notDetermined state for screen capture; the first Grant shows the prompt.
+                Button("Grant") { model.act(.screenRecording) }
+            case .accessibility:
+                Button("Open Settings") { model.openSettings(.accessibility) }
+            default:
+                // Microphone, calendars: the OS prompt only appears when notDetermined. Once
+                // denied, deep-link to Settings instead of a dead "Grant" button.
+                if Permissions.status(of: step.kind) == .notDetermined {
+                    Button("Grant") { model.act(step.kind) }
+                } else {
+                    Button("Open Settings") { model.openSettings(step.kind) }
+                }
+            }
         }
     }
 

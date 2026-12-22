@@ -80,6 +80,20 @@ final class LocalFolderDeliveryTests: XCTestCase {
         try await d.deliver(meetingFolder: try makeMeetingFolder("r"), meetingID: "r")   // again
         let out = base.appendingPathComponent("r")
         XCTAssertTrue(fm.fileExists(atPath: out.appendingPathComponent(".complete").path))
+        XCTAssertTrue(fm.fileExists(atPath: out.appendingPathComponent("meta.json").path))
+        // The staging dir actually used (under stagingRoot, same volume) is consumed by the
+        // reveal, so nothing leaks there. The in-base sibling was never used on this path.
+        XCTAssertFalse(fm.fileExists(atPath: staging.appendingPathComponent("r").path))
         XCTAssertFalse(fm.fileExists(atPath: LocalDeliveryLayout(base: base, meetingID: "r").inBaseStagingFolder.path))
+    }
+
+    func test_redelivery_inBaseStaging_consumed() async throws {                     // RF4 (in-base path)
+        let base = tmp().appendingPathComponent("incoming", isDirectory: true)
+        let d = LocalFolderDelivery(base: base, stagingRoot: tmp(), useInBaseStaging: { _, _ in true })
+        try await d.deliver(meetingFolder: try makeMeetingFolder("r2"), meetingID: "r2")
+        try await d.deliver(meetingFolder: try makeMeetingFolder("r2"), meetingID: "r2")   // again
+        let out = base.appendingPathComponent("r2")
+        XCTAssertTrue(fm.fileExists(atPath: out.appendingPathComponent(".complete").path))
+        XCTAssertFalse(fm.fileExists(atPath: LocalDeliveryLayout(base: base, meetingID: "r2").inBaseStagingFolder.path))
     }
 }
