@@ -59,4 +59,16 @@ final class RecordOptionsTests: XCTestCase {
     func test_parse_unknownFlag_throws() {
         XCTAssertThrowsError(try parseRecordArguments(["--app", "x", "--wat", "1"]))
     }
+
+    func test_deliverLocal_parsed() throws {
+        let o = try parseRecordArguments(["--app", "com.x", "--deliver-local", "/Users/dan/Transcripts"])
+        XCTAssertEqual(o.deliverLocalPath, "/Users/dan/Transcripts")
+        XCTAssertFalse(o.deliver)
+    }
+
+    func test_deliverAndDeliverLocal_conflict() {
+        XCTAssertThrowsError(try parseRecordArguments(["--app", "com.x", "--deliver", "--deliver-local", "/p"])) {
+            XCTAssertEqual($0 as? RecordArgumentError, .conflictingDelivery)
+        }
+    }
 }

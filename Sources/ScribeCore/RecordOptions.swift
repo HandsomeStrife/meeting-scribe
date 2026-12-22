@@ -10,6 +10,7 @@ public struct RecordOptions: Equatable, Sendable {
     public let diarize: Bool
     public let useCalendar: Bool
     public let deliver: Bool
+    public let deliverLocalPath: String?
     public let destinationHost: String
     public let destinationPath: String
     public let sshConfigPath: String?
@@ -17,6 +18,7 @@ public struct RecordOptions: Equatable, Sendable {
 
     public init(appBundleID: String, title: String?, modelPath: URL?, outDirectory: URL?,
                 seconds: Int?, diarize: Bool = true, useCalendar: Bool = true, deliver: Bool = false,
+                deliverLocalPath: String? = nil,
                 destinationHost: String = "cerberus",
                 destinationPath: String = "/srv/apps/transcripts/storage/incoming",
                 sshConfigPath: String? = nil, identityFile: String? = nil) {
@@ -28,6 +30,7 @@ public struct RecordOptions: Equatable, Sendable {
         self.diarize = diarize
         self.useCalendar = useCalendar
         self.deliver = deliver
+        self.deliverLocalPath = deliverLocalPath
         self.destinationHost = destinationHost
         self.destinationPath = destinationPath
         self.sshConfigPath = sshConfigPath
@@ -40,12 +43,14 @@ public enum RecordArgumentError: Error, Equatable {
     case missingValue(String)
     case unknownFlag(String)
     case invalidSeconds(String)
+    case conflictingDelivery
 }
 
 /// Parse the scribe-record arguments:
 /// `--app <id> [--title <t>] [--model <path>] [--out <dir>] [--seconds <n>]`
-/// `[--no-diarize] [--no-calendar] [--deliver] [--dest-host <h>] [--dest-path <p>]`
-/// `[--ssh-config <path>] [--identity <path>]`.
+/// `[--no-diarize] [--no-calendar] [--deliver] [--deliver-local <dir>] [--dest-host <h>]`
+/// `[--dest-path <p>] [--ssh-config <path>] [--identity <path>]`.
+/// `--deliver` (SSH) and `--deliver-local` are mutually exclusive.
 public func parseRecordArguments(_ args: [String]) throws -> RecordOptions {
     var appBundleID: String?
     var title: String?
@@ -55,6 +60,7 @@ public func parseRecordArguments(_ args: [String]) throws -> RecordOptions {
     var diarize = true
     var useCalendar = true
     var deliver = false
+    var deliverLocalPath: String?
     var destinationHost = "cerberus"
     var destinationPath = "/srv/apps/transcripts/storage/incoming"
     var sshConfigPath: String?
@@ -80,6 +86,7 @@ public func parseRecordArguments(_ args: [String]) throws -> RecordOptions {
         case "--no-diarize": diarize = false
         case "--no-calendar": useCalendar = false
         case "--deliver": deliver = true
+        case "--deliver-local": deliverLocalPath = try value()
         case "--dest-host": destinationHost = try value()
         case "--dest-path": destinationPath = try value()
         case "--ssh-config": sshConfigPath = try value()
@@ -91,9 +98,11 @@ public func parseRecordArguments(_ args: [String]) throws -> RecordOptions {
     }
 
     guard let appBundleID else { throw RecordArgumentError.missingApp }
+    if deliver && deliverLocalPath != nil { throw RecordArgumentError.conflictingDelivery }
     return RecordOptions(appBundleID: appBundleID, title: title, modelPath: modelPath,
                          outDirectory: outDirectory, seconds: seconds, diarize: diarize,
-                         useCalendar: useCalendar, deliver: deliver, destinationHost: destinationHost,
+                         useCalendar: useCalendar, deliver: deliver, deliverLocalPath: deliverLocalPath,
+                         destinationHost: destinationHost,
                          destinationPath: destinationPath, sshConfigPath: sshConfigPath,
                          identityFile: identityFile)
 }
